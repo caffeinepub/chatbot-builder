@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   FileText,
   Loader2,
+  Lock,
   Plus,
   Trash2,
   Upload,
@@ -23,6 +24,8 @@ interface Props {
   chatbots: Chatbot[];
   selectedChatbot: Chatbot | null;
   onSelectChatbot: (bot: Chatbot) => void;
+  currentPlan?: string;
+  onNavigateToPlans?: () => void;
 }
 
 interface QAPair {
@@ -99,9 +102,9 @@ function generatePairsFromFile(fileName: string): QAPair[] {
           "Yes, samples are available for select product lines. Contact our sales team to request a sample kit.",
       },
       {
-        question: "Do you offer bulk or wholesale pricing?",
+        question: "What variants are available?",
         answer:
-          "Volume discounts are available for orders of 50 units or more. Contact our wholesale team for a custom quote.",
+          "Many products come in multiple variants. Use the selectors on the product page to view all available options.",
       },
       {
         question: "Are products available in different colors/sizes?",
@@ -117,85 +120,111 @@ function generatePairsFromFile(fileName: string): QAPair[] {
   }
   if (
     lower.includes("faq") ||
-    lower.includes("help") ||
-    lower.includes("support")
+    lower.includes("support") ||
+    lower.includes("help")
   ) {
     return [
       {
         question: "How do I contact support?",
         answer:
-          "You can reach our support team via live chat, email at support@company.com, or by phone Mon–Fri 9am–6pm.",
+          "You can reach our support team 24/7 via live chat, email at support@company.com, or by calling 1-800-SUPPORT.",
       },
       {
-        question: "What is the average response time?",
+        question: "What are your support hours?",
         answer:
-          "Live chat is instant. Email support responds within 2 business hours. Phone wait time is under 5 minutes.",
+          "Our support team is available Monday–Friday 9am–6pm EST. Premium members get 24/7 dedicated support.",
       },
       {
-        question: "Do you offer 24/7 support?",
+        question: "How do I reset my password?",
         answer:
-          "AI chat support is available 24/7. Human agents are available Monday–Friday 9am–6pm EST.",
+          'Click "Forgot Password" on the login page, enter your email, and follow the instructions in the reset email.',
       },
       {
-        question: "How do I escalate an issue?",
+        question: "Can I update my billing information?",
         answer:
-          "If your issue isn't resolved, reply to any support thread with 'ESCALATE' to reach a senior agent.",
+          "Yes, visit Account Settings > Billing to update your payment method, billing address, or subscription plan.",
       },
       {
-        question: "Can I report a bug or feature request?",
+        question: "How do I cancel my subscription?",
         answer:
-          "Yes! Use our feedback form in the Help Center or email product@company.com with details and screenshots.",
+          "You can cancel anytime from Account Settings > Subscription. Your access continues until the end of the billing period.",
       },
       {
-        question: "Is there a community forum?",
+        question: "Is my data secure?",
         answer:
-          "Yes, our community forum at community.company.com is available for tips, discussions, and peer support.",
+          "Yes, we use 256-bit SSL encryption, regular security audits, and are fully GDPR compliant.",
+      },
+    ];
+  }
+  if (
+    lower.includes("software") ||
+    lower.includes("saas") ||
+    lower.includes("app")
+  ) {
+    return [
+      {
+        question: "How do I get started?",
+        answer:
+          "Sign up for a free account, complete the onboarding steps, and you'll be up and running in minutes.",
+      },
+      {
+        question: "What integrations are available?",
+        answer:
+          "We integrate with Slack, Zapier, HubSpot, Salesforce, and 50+ other tools via our API and native connectors.",
+      },
+      {
+        question: "Is there a free trial?",
+        answer:
+          "Yes! All plans include a 14-day free trial with no credit card required.",
+      },
+      {
+        question: "Can I export my data?",
+        answer:
+          "Yes, you can export all your data at any time in CSV, JSON, or PDF formats from the Settings page.",
       },
       {
         question: "Where can I find documentation?",
         answer:
           "Full documentation is available at docs.company.com, including guides, API references, and tutorials.",
       },
+      {
+        question: "Do you offer custom enterprise plans?",
+        answer:
+          "Yes! Contact our sales team for custom pricing, dedicated infrastructure, and enterprise SLAs.",
+      },
     ];
   }
-  // Generic fallback
   return [
     {
       question: "What is this document about?",
       answer: `This document covers key information extracted from ${fileName}.`,
     },
     {
-      question: "Who should read this?",
+      question: "How can I get more information?",
       answer:
-        "This information is intended for customers and users seeking detailed guidance.",
+        "Please contact our support team for additional details and clarification.",
     },
     {
-      question: "How often is this updated?",
+      question: "Is this information up to date?",
       answer:
-        "This content is reviewed quarterly to ensure accuracy and relevance.",
+        "Yes, this document was recently reviewed and reflects current policies and information.",
     },
     {
-      question: "Where can I get more information?",
+      question: "Who should I contact with questions?",
       answer:
-        "Contact our support team or visit our website for additional resources.",
-    },
-    {
-      question: "Is this information accurate?",
-      answer:
-        "All information is verified by our team. For critical decisions, please confirm with official support.",
-    },
-    {
-      question: "Can I share this content?",
-      answer:
-        "This content may be shared for informational purposes. Commercial use requires written permission.",
+        "Contact our support team at support@company.com for any questions not covered here.",
     },
   ];
 }
+
+const skeletonRows = [1, 2, 3];
 
 export default function KnowledgeBaseView({
   chatbots,
   selectedChatbot,
   onSelectChatbot,
+  currentPlan = "free",
+  onNavigateToPlans,
 }: Props) {
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -262,387 +291,434 @@ export default function KnowledgeBaseView({
   const handleSaveAll = async () => {
     if (!selectedChatbot || importedPairs.length === 0) return;
     setIsSavingAll(true);
-    let saved = 0;
     for (const pair of importedPairs) {
-      try {
-        await addEntry.mutateAsync({
-          chatbotId: selectedChatbot.id,
-          question: pair.question,
-          answer: pair.answer,
-        });
-        saved++;
-      } catch {
-        // continue
-      }
+      await new Promise<void>((resolve, reject) =>
+        addEntry.mutate(
+          {
+            chatbotId: selectedChatbot.id,
+            question: pair.question,
+            answer: pair.answer,
+          },
+          { onSuccess: () => resolve(), onError: () => reject() },
+        ),
+      );
     }
     setIsSavingAll(false);
-    toast.success(`${saved} Q&A pairs saved to knowledge base!`);
+    setImportedPairs([]);
     setSelectedFile(null);
     setImportStep(-1);
-    setImportedPairs([]);
+    toast.success(`Saved ${importedPairs.length} Q&A pairs to knowledge base!`);
   };
 
-  const skeletonRows = ["sk-1", "sk-2", "sk-3"];
+  const isProOrHigher = currentPlan === "pro" || currentPlan === "enterprise";
 
   return (
-    <div className="animate-fade-in space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground tracking-tight">
-          Knowledge Base
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Manage Q&amp;A pairs for your chatbots
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Sidebar: chatbot selector */}
-        <div className="card-glow bg-card rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-border">
-            <h3 className="text-sm font-semibold text-foreground">
-              Select Chatbot
-            </h3>
-          </div>
-          <div className="p-3 space-y-1">
-            {chatbots.length === 0 ? (
-              <p className="text-xs text-muted-foreground text-center py-6">
-                No chatbots yet
-              </p>
-            ) : (
-              chatbots.map((bot) => (
-                <button
-                  key={bot.id.toString()}
-                  type="button"
-                  data-ocid="kb.chatbot.button"
-                  onClick={() => onSelectChatbot(bot)}
-                  className={`w-full text-left px-3 py-2.5 rounded-md text-sm transition-colors ${
-                    selectedChatbot?.id === bot.id
-                      ? "bg-primary/20 text-primary font-medium"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-                  }`}
-                >
-                  {bot.name}
-                </button>
-              ))
-            )}
-          </div>
+    <div className="animate-fade-in">
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+      >
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-foreground tracking-tight mb-1">
+            Knowledge Base
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            Manage Q&amp;A pairs that power your chatbot's responses.
+          </p>
         </div>
 
-        {/* Main area with tabs */}
-        <div className="lg:col-span-2">
-          <Tabs defaultValue="manual" className="space-y-4">
-            <TabsList className="bg-muted/40">
-              <TabsTrigger
-                value="manual"
-                data-ocid="kb.tab"
-                className="text-sm"
-              >
-                Manual Entry
-              </TabsTrigger>
-              <TabsTrigger
-                value="ai-import"
-                data-ocid="kb.tab"
-                className="text-sm flex items-center gap-1.5"
-              >
-                AI Document Import
-                <Badge className="bg-primary/20 text-primary border-none text-[10px] font-semibold px-1.5 py-0">
-                  Pro
-                </Badge>
-              </TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="manual" className="space-y-4">
-              <div className="card-glow bg-card rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-border">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Add Q&amp;A Pair
-                  </h3>
-                </div>
-                <form onSubmit={handleAdd} className="p-5 space-y-3">
-                  <div>
-                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">
-                      Question
-                    </Label>
-                    <Input
-                      data-ocid="kb.input"
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder="What is your return policy?"
-                      className="bg-input border-border text-foreground text-sm h-9"
-                      disabled={!selectedChatbot}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">
-                      Answer
-                    </Label>
-                    <Textarea
-                      data-ocid="kb.textarea"
-                      value={answer}
-                      onChange={(e) => setAnswer(e.target.value)}
-                      placeholder="We offer 30-day returns on all products..."
-                      rows={3}
-                      className="bg-input border-border text-foreground text-sm resize-none"
-                      disabled={!selectedChatbot}
-                    />
-                  </div>
-                  <Button
-                    data-ocid="kb.submit_button"
-                    type="submit"
-                    className="bg-primary text-primary-foreground hover:opacity-90 h-9 text-sm"
-                    disabled={
-                      !selectedChatbot ||
-                      !question.trim() ||
-                      !answer.trim() ||
-                      addEntry.isPending
-                    }
-                  >
-                    <Plus className="w-4 h-4 mr-2" />
-                    {addEntry.isPending ? "Adding..." : "Add Entry"}
-                  </Button>
-                </form>
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
+          {/* Chatbot selector */}
+          <div className="lg:col-span-1">
+            <div className="card-glow bg-card rounded-xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-border">
+                <h2 className="text-sm font-semibold text-foreground">
+                  Chatbots
+                </h2>
               </div>
-
-              <div className="card-glow bg-card rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Entries
-                  </h3>
-                  <span className="text-xs text-muted-foreground">
-                    {entries.length} entries
-                  </span>
-                </div>
-                <div className="divide-y divide-border">
-                  {isLoading ? (
-                    skeletonRows.map((id) => (
-                      <div key={id} className="px-5 py-4 space-y-2">
-                        <Skeleton className="h-4 w-3/4 bg-muted" />
-                        <Skeleton className="h-3 w-full bg-muted" />
-                      </div>
-                    ))
-                  ) : entries.length === 0 ? (
-                    <div
-                      data-ocid="kb.empty_state"
-                      className="px-5 py-10 text-center text-sm text-muted-foreground"
+              <div className="divide-y divide-border">
+                {chatbots.length === 0 ? (
+                  <div
+                    data-ocid="kb.empty_state"
+                    className="px-4 py-8 text-center text-xs text-muted-foreground"
+                  >
+                    No chatbots yet.
+                  </div>
+                ) : (
+                  chatbots.map((bot, idx) => (
+                    <button
+                      type="button"
+                      key={bot.id.toString()}
+                      data-ocid={`kb.item.${idx + 1}`}
+                      onClick={() => onSelectChatbot(bot)}
+                      className={`w-full px-4 py-3 text-left text-sm transition-colors ${
+                        selectedChatbot?.id === bot.id
+                          ? "bg-primary/10 text-primary font-medium"
+                          : "text-foreground/80 hover:bg-accent/30"
+                      }`}
                     >
-                      {selectedChatbot
-                        ? "No entries yet. Add your first Q&A pair above."
-                        : "Select a chatbot to view entries."}
-                    </div>
-                  ) : (
-                    entries.map((entry, idx) => (
-                      <div
-                        key={entry.entryId.toString()}
-                        data-ocid={`kb.item.${idx + 1}`}
-                        className="px-5 py-4 flex items-start gap-3 group"
-                      >
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-foreground truncate">
-                            Q: {entry.question}
-                          </p>
-                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                            A: {entry.answer}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          data-ocid={`kb.delete_button.${idx + 1}`}
-                          onClick={() => handleDelete(entry.entryId)}
-                          className="text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
+                      {bot.name}
+                    </button>
+                  ))
+                )}
               </div>
-            </TabsContent>
+            </div>
+          </div>
 
-            <TabsContent value="ai-import" className="space-y-4">
-              <div className="card-glow bg-card rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-border">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Upload Document
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Upload a PDF, TXT, or DOCX file. AI will extract and
-                    generate Q&amp;A pairs automatically.
-                  </p>
+          {/* Main KB area */}
+          <div className="lg:col-span-3">
+            <Tabs defaultValue="manual" className="space-y-4">
+              <TabsList className="bg-card border border-border">
+                <TabsTrigger
+                  value="manual"
+                  data-ocid="kb.tab"
+                  className="text-sm"
+                >
+                  Manual Entry
+                </TabsTrigger>
+                <TabsTrigger
+                  value="ai-import"
+                  data-ocid="kb.tab"
+                  className="text-sm flex items-center gap-1.5"
+                >
+                  AI Document Import
+                  <Badge className="bg-primary/20 text-primary border-none text-[10px] font-semibold px-1.5 py-0">
+                    Pro
+                  </Badge>
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="manual" className="space-y-4">
+                <div className="card-glow bg-card rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-border">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Add Q&amp;A Pair
+                    </h3>
+                  </div>
+                  <form onSubmit={handleAdd} className="p-5 space-y-3">
+                    <div>
+                      <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+                        Question
+                      </Label>
+                      <Input
+                        data-ocid="kb.input"
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        placeholder="What is your return policy?"
+                        className="bg-input border-border text-foreground text-sm h-9"
+                        disabled={!selectedChatbot}
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-1.5 block">
+                        Answer
+                      </Label>
+                      <Textarea
+                        data-ocid="kb.textarea"
+                        value={answer}
+                        onChange={(e) => setAnswer(e.target.value)}
+                        placeholder="We offer 30-day returns on all products..."
+                        rows={3}
+                        className="bg-input border-border text-foreground text-sm resize-none"
+                        disabled={!selectedChatbot}
+                      />
+                    </div>
+                    <Button
+                      data-ocid="kb.submit_button"
+                      type="submit"
+                      className="bg-primary text-primary-foreground hover:opacity-90 h-9 text-sm"
+                      disabled={
+                        !selectedChatbot ||
+                        !question.trim() ||
+                        !answer.trim() ||
+                        addEntry.isPending
+                      }
+                    >
+                      <Plus className="w-4 h-4 mr-2" />
+                      {addEntry.isPending ? "Adding..." : "Add Entry"}
+                    </Button>
+                  </form>
                 </div>
-                <div className="p-5 space-y-4">
-                  {/* Chatbot selector reminder */}
-                  {!selectedChatbot && (
-                    <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
-                      Select a chatbot from the left panel to save generated
-                      pairs.
-                    </p>
-                  )}
 
-                  {/* Drop zone */}
-                  <button
-                    type="button"
-                    data-ocid="kb.dropzone"
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                    }}
-                    onDragLeave={() => setIsDragging(false)}
-                    onDrop={handleFileDrop}
-                    onClick={() => fileInputRef.current?.click()}
-                    onKeyDown={(e) =>
-                      e.key === "Enter" && fileInputRef.current?.click()
-                    }
-                    className={`relative border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
-                      isDragging
-                        ? "border-primary/60 bg-primary/5"
-                        : "border-border hover:border-primary/40 hover:bg-accent/20"
-                    }`}
-                  >
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept=".txt,.pdf,.docx"
-                      className="hidden"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) setSelectedFile(f);
-                      }}
-                    />
-                    <Upload className="w-8 h-8 mx-auto text-muted-foreground mb-3" />
-                    {selectedFile ? (
-                      <div className="flex items-center justify-center gap-2">
-                        <FileText className="w-4 h-4 text-primary" />
-                        <span className="text-sm text-foreground font-medium">
-                          {selectedFile.name}
-                        </span>
+                <div className="card-glow bg-card rounded-xl overflow-hidden">
+                  <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Entries
+                    </h3>
+                    <span className="text-xs text-muted-foreground">
+                      {entries.length} entries
+                    </span>
+                  </div>
+                  <div className="divide-y divide-border">
+                    {isLoading ? (
+                      skeletonRows.map((id) => (
+                        <div key={id} className="px-5 py-4 space-y-2">
+                          <Skeleton className="h-4 w-3/4 bg-muted" />
+                          <Skeleton className="h-3 w-full bg-muted" />
+                        </div>
+                      ))
+                    ) : entries.length === 0 ? (
+                      <div
+                        data-ocid="kb.empty_state"
+                        className="px-5 py-10 text-center text-sm text-muted-foreground"
+                      >
+                        {selectedChatbot
+                          ? "No entries yet. Add your first Q&A pair above."
+                          : "Select a chatbot to view entries."}
                       </div>
                     ) : (
-                      <>
-                        <p className="text-sm text-foreground font-medium mb-1">
-                          Drop your file here or click to browse
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Supports PDF, TXT, DOCX
-                        </p>
-                      </>
-                    )}
-                  </button>
-
-                  {selectedFile && importStep === -1 && (
-                    <Button
-                      data-ocid="kb.primary_button"
-                      onClick={handleProcessFile}
-                      className="bg-primary text-primary-foreground hover:opacity-90"
-                    >
-                      <Loader2 className="w-4 h-4 mr-2 hidden" />
-                      Process with AI
-                    </Button>
-                  )}
-
-                  {/* Processing steps */}
-                  <AnimatePresence>
-                    {importStep >= 0 && importedPairs.length === 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0 }}
-                        className="space-y-2"
-                        data-ocid="kb.loading_state"
-                      >
-                        {DOC_STEPS.map((stepLabel, si) => {
-                          const done = importStep > si;
-                          const active = importStep === si;
-                          return (
-                            <div
-                              key={stepLabel}
-                              className="flex items-center gap-2.5"
-                            >
-                              {done ? (
-                                <CheckCircle2 className="w-4 h-4 text-green-400 flex-shrink-0" />
-                              ) : active ? (
-                                <Loader2 className="w-4 h-4 text-primary animate-spin flex-shrink-0" />
-                              ) : (
-                                <div className="w-4 h-4 rounded-full border border-border flex-shrink-0" />
-                              )}
-                              <span
-                                className={`text-sm ${
-                                  done
-                                    ? "text-foreground"
-                                    : active
-                                      ? "text-primary font-medium"
-                                      : "text-muted-foreground opacity-50"
-                                }`}
-                              >
-                                {stepLabel}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  {/* Generated pairs */}
-                  <AnimatePresence>
-                    {importedPairs.length > 0 && (
-                      <motion.div
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="space-y-3"
-                        data-ocid="kb.success_state"
-                      >
-                        <div className="flex items-center justify-between">
-                          <p className="text-sm font-semibold text-foreground">
-                            {importedPairs.length} Q&amp;A pairs generated
-                          </p>
-                          <Badge className="bg-green-500/20 text-green-400 border-green-500/30">
-                            Ready to save
-                          </Badge>
-                        </div>
-                        <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                          {importedPairs.map((pair, idx) => (
-                            <motion.div
-                              key={pair.question}
-                              initial={{ opacity: 0, x: -6 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: idx * 0.06 }}
-                              data-ocid={`kb.item.${idx + 1}`}
-                              className="rounded-lg border border-border bg-muted/20 p-3"
-                            >
-                              <p className="text-xs font-semibold text-foreground mb-1">
-                                Q: {pair.question}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                A: {pair.answer}
-                              </p>
-                            </motion.div>
-                          ))}
-                        </div>
-                        <Button
-                          data-ocid="kb.save_button"
-                          onClick={handleSaveAll}
-                          disabled={!selectedChatbot || isSavingAll}
-                          className="bg-primary text-primary-foreground hover:opacity-90 w-full"
+                      entries.map((entry, idx) => (
+                        <div
+                          key={entry.entryId.toString()}
+                          data-ocid={`kb.item.${idx + 1}`}
+                          className="px-5 py-4 flex items-start gap-3 group"
                         >
-                          {isSavingAll ? (
-                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          ) : (
-                            <CheckCircle2 className="w-4 h-4 mr-2" />
-                          )}
-                          {isSavingAll
-                            ? "Saving..."
-                            : "Save All to Knowledge Base"}
-                        </Button>
-                      </motion.div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-foreground truncate">
+                              Q: {entry.question}
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                              A: {entry.answer}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            data-ocid={`kb.delete_button.${idx + 1}`}
+                            onClick={() => handleDelete(entry.entryId)}
+                            className="text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 flex-shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))
                     )}
-                  </AnimatePresence>
+                  </div>
                 </div>
-              </div>
-            </TabsContent>
-          </Tabs>
+              </TabsContent>
+
+              <TabsContent value="ai-import" className="space-y-4">
+                {!isProOrHigher ? (
+                  /* Locked overlay for Free users */
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.3 }}
+                    data-ocid="kb.panel"
+                    className="card-glow bg-card rounded-xl border border-border overflow-hidden"
+                  >
+                    <div className="p-10 flex flex-col items-center text-center gap-4">
+                      <div className="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
+                        <Lock className="w-7 h-7 text-primary" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-bold text-foreground mb-1">
+                          Document Upload
+                        </h3>
+                        <Badge className="bg-primary/20 text-primary border-none text-xs font-semibold mb-3">
+                          Pro Feature
+                        </Badge>
+                        <p className="text-sm text-muted-foreground max-w-sm">
+                          Upload a PDF, DOCX, or TXT file and our AI will
+                          automatically extract knowledge and generate
+                          ready-to-use Q&A pairs for your chatbot — no manual
+                          entry needed.
+                        </p>
+                      </div>
+                      <Button
+                        data-ocid="kb.primary_button"
+                        onClick={onNavigateToPlans}
+                        className="bg-primary text-primary-foreground hover:opacity-90 font-semibold mt-2"
+                      >
+                        Upgrade to Pro
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        Starting at $29/month · Cancel anytime
+                      </p>
+                    </div>
+                  </motion.div>
+                ) : (
+                  /* Unlocked upload UI for Pro/Enterprise */
+                  <div className="card-glow bg-card rounded-xl overflow-hidden">
+                    <div className="px-5 py-4 border-b border-border">
+                      <h3 className="text-sm font-semibold text-foreground">
+                        Upload Document
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Upload a PDF, TXT, or DOCX file. AI will extract and
+                        generate Q&amp;A pairs automatically.
+                      </p>
+                    </div>
+                    <div className="p-5 space-y-4">
+                      {!selectedChatbot && (
+                        <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                          Select a chatbot from the left panel to save generated
+                          pairs.
+                        </p>
+                      )}
+
+                      {/* Drop zone */}
+                      <button
+                        type="button"
+                        data-ocid="kb.dropzone"
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          setIsDragging(true);
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={handleFileDrop}
+                        onClick={() => fileInputRef.current?.click()}
+                        onKeyDown={(e) =>
+                          e.key === "Enter" && fileInputRef.current?.click()
+                        }
+                        className={`relative border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors w-full ${
+                          isDragging
+                            ? "border-primary/60 bg-primary/5"
+                            : "border-border hover:border-primary/40 hover:bg-accent/20"
+                        }`}
+                      >
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept=".txt,.pdf,.docx"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) setSelectedFile(f);
+                          }}
+                        />
+                        <Upload className="w-8 h-8 mx-auto text-muted-foreground mb-3" />
+                        {selectedFile ? (
+                          <div className="flex items-center justify-center gap-2">
+                            <FileText className="w-4 h-4 text-primary" />
+                            <span className="text-sm text-foreground font-medium">
+                              {selectedFile.name}
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-sm text-foreground font-medium mb-1">
+                              Drop your file here or click to browse
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Supports PDF, TXT, DOCX
+                            </p>
+                          </>
+                        )}
+                      </button>
+
+                      {selectedFile && importStep === -1 && (
+                        <Button
+                          data-ocid="kb.primary_button"
+                          onClick={handleProcessFile}
+                          className="bg-primary text-primary-foreground hover:opacity-90"
+                        >
+                          <Loader2 className="w-4 h-4 mr-2 hidden" />
+                          Process with AI
+                        </Button>
+                      )}
+
+                      {/* Processing steps */}
+                      <AnimatePresence>
+                        {importStep >= 0 && importedPairs.length === 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0 }}
+                            className="space-y-2"
+                            data-ocid="kb.loading_state"
+                          >
+                            {DOC_STEPS.map((stepLabel, si) => {
+                              const done = importStep > si;
+                              const active = importStep === si;
+                              return (
+                                <div
+                                  key={stepLabel}
+                                  className="flex items-center gap-2.5"
+                                >
+                                  {done ? (
+                                    <CheckCircle2 className="w-4 h-4 text-primary flex-shrink-0" />
+                                  ) : active ? (
+                                    <Loader2 className="w-4 h-4 text-primary animate-spin flex-shrink-0" />
+                                  ) : (
+                                    <div className="w-4 h-4 rounded-full border border-border flex-shrink-0" />
+                                  )}
+                                  <span
+                                    className={`text-sm ${
+                                      done
+                                        ? "text-foreground/60 line-through"
+                                        : active
+                                          ? "text-foreground font-medium"
+                                          : "text-muted-foreground"
+                                    }`}
+                                  >
+                                    {stepLabel}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+
+                      {/* Generated pairs */}
+                      <AnimatePresence>
+                        {importedPairs.length > 0 && (
+                          <motion.div
+                            initial={{ opacity: 0, y: 12 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0 }}
+                            className="space-y-3"
+                            data-ocid="kb.success_state"
+                          >
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-sm font-semibold text-foreground">
+                                Generated {importedPairs.length} Q&amp;A pairs
+                              </h4>
+                              <Button
+                                data-ocid="kb.save_button"
+                                size="sm"
+                                onClick={handleSaveAll}
+                                disabled={!selectedChatbot || isSavingAll}
+                                className="bg-primary text-primary-foreground hover:opacity-90 h-8 text-xs"
+                              >
+                                {isSavingAll ? (
+                                  <>
+                                    <Loader2 className="w-3 h-3 mr-1.5 animate-spin" />
+                                    Saving...
+                                  </>
+                                ) : (
+                                  "Save All to Knowledge Base"
+                                )}
+                              </Button>
+                            </div>
+                            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                              {importedPairs.map((pair, idx) => (
+                                <div
+                                  key={pair.question}
+                                  data-ocid={`kb.item.${idx + 1}`}
+                                  className="bg-muted/30 rounded-lg px-4 py-3 border border-border/60"
+                                >
+                                  <p className="text-xs font-semibold text-foreground mb-1">
+                                    Q: {pair.question}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">
+                                    A: {pair.answer}
+                                  </p>
+                                </div>
+                              ))}
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

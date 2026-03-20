@@ -155,3 +155,54 @@ export function useSendChatMessage() {
     },
   });
 }
+
+export interface WikiSource {
+  title: string;
+  summary: string;
+  url: string;
+}
+
+export function useResearchTopic() {
+  return useMutation({
+    mutationFn: async (query: string): Promise<WikiSource[]> => {
+      // Search Wikipedia for the topic
+      const searchUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=8&namespace=0&format=json&origin=*`;
+      const searchRes = await fetch(searchUrl);
+      const [, titles, , urls] = (await searchRes.json()) as [
+        string,
+        string[],
+        string[],
+        string[],
+      ];
+
+      if (!titles || titles.length === 0) return [];
+
+      // Fetch summaries for top results in parallel
+      const summaries = await Promise.all(
+        titles.slice(0, 6).map(async (title, i) => {
+          try {
+            const summaryUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+            const res = await fetch(summaryUrl);
+            if (!res.ok) return null;
+            const data = (await res.json()) as {
+              title: string;
+              extract: string;
+              content_urls?: { desktop?: { page?: string } };
+            };
+            return {
+              title: data.title,
+              summary: data.extract || "",
+              url:
+                urls[i] ||
+                `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`,
+            };
+          } catch {
+            return null;
+          }
+        }),
+      );
+
+      return summaries.filter((s): s is WikiSource => s !== null);
+    },
+  });
+}

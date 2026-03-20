@@ -4,11 +4,13 @@ import { Label } from "@/components/ui/label";
 import { Bot } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
+import { useAppContext } from "../context/AppContext";
 import { useSaveUserProfile } from "../hooks/useQueries";
 
 export default function ProfileSetup() {
   const [name, setName] = useState("");
   const save = useSaveUserProfile();
+  const { platformName, platformLogo } = useAppContext();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,11 +26,19 @@ export default function ProfileSetup() {
         className="w-full max-w-sm px-6"
       >
         <div className="flex items-center gap-3 mb-8 justify-center">
-          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center">
-            <Bot className="w-5 h-5 text-primary-foreground" />
+          <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center overflow-hidden">
+            {platformLogo ? (
+              <img
+                src={platformLogo}
+                alt={platformName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Bot className="w-5 h-5 text-primary-foreground" />
+            )}
           </div>
           <span className="text-xl font-semibold text-foreground">
-            ChatBot Builder
+            {platformName}
           </span>
         </div>
         <div className="card-glow bg-card rounded-xl p-8">

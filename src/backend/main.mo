@@ -1,7 +1,6 @@
 import Text "mo:core/Text";
 import Map "mo:core/Map";
 import Runtime "mo:core/Runtime";
-import Iter "mo:core/Iter";
 import Array "mo:core/Array";
 import Order "mo:core/Order";
 import Principal "mo:core/Principal";
@@ -88,7 +87,6 @@ actor {
   let chatbots = Map.empty<Nat, Chatbot>();
   let knowledgeBase = Map.empty<Nat, KnowledgeBaseEntry>();
 
-  // Used by frontend to filter knowledge base entries by chatbotId
   public query ({ caller }) func getAllKnowledgeBaseEntries() : async [KnowledgeBaseEntry] {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only users can view knowledge base entries");
@@ -96,7 +94,6 @@ actor {
     knowledgeBase.values().toArray().sort();
   };
 
-  // Used by frontend to filter chatbots by owner
   public query ({ caller }) func getAllChatbots() : async [Chatbot] {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only users can view chatbots");
@@ -104,7 +101,6 @@ actor {
     chatbots.values().toArray().sort();
   };
 
-  // CRUD for Chatbots
   public shared ({ caller }) func createChatbot(name : Text, personality : Text, initialGreeting : Text, fallbackMessage : Text) : async Chatbot {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only users can create chatbots");
@@ -212,7 +208,6 @@ actor {
     updatedChatbot;
   };
 
-  // CRUD for KnowledgeBaseEntry
   public shared ({ caller }) func createKnowledgeBaseEntry(chatbotId : Nat, question : Text, answer : Text) : async KnowledgeBaseEntry {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only users can create knowledge base entries");
@@ -244,7 +239,6 @@ actor {
     entry;
   };
 
-  // Chat Simulation
   public shared ({ caller }) func handleChatbotMessage(chatbotId : Nat, userMessage : Text) : async Text {
     if (not (AccessControl.hasPermission(accessControlState, caller, #user))) {
       Runtime.trap("Unauthorized: Only users can interact with chatbots");
@@ -259,7 +253,6 @@ actor {
       Runtime.trap("Chatbot is not active");
     };
 
-    // Match user message with knowledge base entries
     let matchingEntry = knowledgeBase.values().toArray().find(
       func(entry) {
         entry.chatbotId == chatbotId and Text.equal(entry.question.toLower(), userMessage.toLower());

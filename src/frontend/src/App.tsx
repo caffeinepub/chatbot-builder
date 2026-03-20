@@ -1,25 +1,49 @@
 import { Toaster } from "@/components/ui/sonner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { Chatbot } from "./backend";
-import AIAutomationView from "./components/AIAutomationView";
 import type { View } from "./components/AppSidebar";
 import AppSidebar from "./components/AppSidebar";
-import Dashboard from "./components/Dashboard";
-import IntegrationsView from "./components/IntegrationsView";
-import KnowledgeBaseView from "./components/KnowledgeBaseView";
 import LoginPage from "./components/LoginPage";
-import PlansView from "./components/PlansView";
 import ProfileSetup from "./components/ProfileSetup";
-import SettingsView from "./components/SettingsView";
+import { AppContextProvider, useAppContext } from "./context/AppContext";
 import { useInternetIdentity } from "./hooks/useInternetIdentity";
 import { useGetCallerUserProfile, useGetChatbots } from "./hooks/useQueries";
 
-const queryClient = new QueryClient();
+const Dashboard = lazy(() => import("./components/Dashboard"));
+const KnowledgeBaseView = lazy(() => import("./components/KnowledgeBaseView"));
+const IntegrationsView = lazy(() => import("./components/IntegrationsView"));
+const AIAutomationView = lazy(() => import("./components/AIAutomationView"));
+const PlansView = lazy(() => import("./components/PlansView"));
+const SettingsView = lazy(() => import("./components/SettingsView"));
+const AdminView = lazy(() => import("./components/AdminView"));
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      staleTime: 30_000,
+      gcTime: 5 * 60_000,
+      retry: 1,
+    },
+  },
+});
+
+const FullPageSpinner = () => (
+  <div className="min-h-screen bg-background flex items-center justify-center">
+    <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+  </div>
+);
+
+const ViewLoadingFallback = (
+  <div className="min-h-screen flex items-center justify-center">
+    <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+  </div>
+);
 
 function AppInner() {
-  const { identity } = useInternetIdentity();
+  const { identity, isInitializing } = useInternetIdentity();
   const isAuthenticated = !!identity;
+  const { currentPlan, setPlan, isOwner } = useAppContext();
 
   const {
     data: userProfile,
@@ -33,24 +57,25 @@ function AppInner() {
     null,
   );
 
+  // Show spinner while auth client initializes to avoid flashing the login page
+  if (isInitializing) return <FullPageSpinner />;
+
   if (!isAuthenticated) return <LoginPage />;
 
   const showProfileSetup =
     isAuthenticated && !profileLoading && isFetched && userProfile === null;
   if (showProfileSetup) return <ProfileSetup />;
-  if (profileLoading) {
-    return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-      </div>
-    );
-  }
+  if (profileLoading) return <FullPageSpinner />;
 
   const userName = userProfile?.name ?? "User";
 
   const handleOpenKnowledge = (chatbot: Chatbot) => {
     setSelectedKbChatbot(chatbot);
     setView("knowledge");
+  };
+
+  const handleUpgrade = (plan: string) => {
+    setPlan(plan as "free" | "pro" | "enterprise");
   };
 
   const renderView = () => {
@@ -63,18 +88,34 @@ function AppInner() {
             chatbots={chatbots}
             selectedChatbot={selectedKbChatbot}
             onSelectChatbot={setSelectedKbChatbot}
+            currentPlan={currentPlan}
+            onNavigateToPlans={() => setView("plans")}
           />
         );
       case "integrations":
         return <IntegrationsView chatbots={chatbots} />;
       case "automation":
-        return <AIAutomationView onNavigate={setView} />;
+        return (
+          <AIAutomationView
+            onNavigate={setView}
+            currentPlan={currentPlan}
+            onNavigateToPlans={() => setView("plans")}
+          />
+        );
       case "plans":
-        return <PlansView onUpgrade={() => setView("automation")} />;
+        return (
+          <PlansView
+            currentPlan={currentPlan}
+            onUpgrade={handleUpgrade}
+            isOwner={isOwner}
+          />
+        );
       case "settings":
         return (
           <SettingsView userProfile={userProfile} onViewChange={setView} />
         );
+      case "admin":
+        return <AdminView />;
       default:
         return <Dashboard onOpenKnowledge={handleOpenKnowledge} />;
     }
@@ -98,7 +139,7 @@ function AppInner() {
         />
 
         <div className="relative z-10 px-8 py-8 min-h-full">
-          {renderView()}
+          <Suspense fallback={ViewLoadingFallback}>{renderView()}</Suspense>
 
           <footer className="mt-12 pt-6 border-t border-border">
             <p className="text-center text-xs text-muted-foreground">
@@ -134,9 +175,11 @@ function AppInner() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AppInner />
-      <Toaster theme="dark" position="bottom-right" />
-    </QueryClientProvider>
+    <AppContextProvider>
+      <QueryClientProvider client={queryClient}>
+        <AppInner />
+        <Toaster theme="dark" position="bottom-right" />
+      </QueryClientProvider>
+    </AppContextProvider>
   );
 }
